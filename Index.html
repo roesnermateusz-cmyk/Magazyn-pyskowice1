@@ -1,0 +1,514 @@
+import React, { useState, useEffect } from 'react';
+import { Calendar, Plus, Calculator, TrendingUp, Truck, Package, FileText, Edit2, Trash2, X, Download, Upload, Save } from 'lucide-react';
+
+export default function MagazynPrototype() {
+  const [operations, setOperations] = useState([]);
+  const [vehicles, setVehicles] = useState(['SK7H433', 'WA12345', 'GD67890']);
+  const [showCalculator, setShowCalculator] = useState(false);
+  const [showVehicleManager, setShowVehicleManager] = useState(false);
+  const [showAddVehicle, setShowAddVehicle] = useState(false);
+  const [showReportDialog, setShowReportDialog] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [editingVehicle, setEditingVehicle] = useState(null);
+  const [editedVehicleName, setEditedVehicleName] = useState('');
+  
+  const [newOperation, setNewOperation] = useState({
+    date: new Date().toISOString().split('T')[0],
+    type: 'PZ',
+    vehicle: '',
+    number: 1,
+    volume: 0
+  });
+  
+  const [reportConfig, setReportConfig] = useState({
+    period: 'monthly',
+    type: 'complete',
+    month: new Date().toISOString().slice(0, 7),
+    year: new Date().getFullYear().toString()
+  });
+  
+  const [newVehicle, setNewVehicle] = useState('');
+  const [calcDimensions, setCalcDimensions] = useState({ length: '', width: '', height: '' });
+  const [calcVehicle, setCalcVehicle] = useState('');
+
+  // Wczytaj dane przy starcie
+  useEffect(() => {
+    const savedOps = localStorage.getItem('resinvest_operations');
+    const savedVehicles = localStorage.getItem('resinvest_vehicles');
+    
+    if (savedOps) setOperations(JSON.parse(savedOps));
+    if (savedVehicles) setVehicles(JSON.parse(savedVehicles));
+  }, []);
+
+  const saveData = () => {
+    localStorage.setItem('resinvest_operations', JSON.stringify(operations));
+    localStorage.setItem('resinvest_vehicles', JSON.stringify(vehicles));
+  };
+
+  useEffect(() => {
+    saveData();
+  }, [operations, vehicles]);
+
+  const addOperation = () => {
+    if (!newOperation.vehicle || !newOperation.volume) {
+      alert('Wybierz pojazd i wprowadź objętość!');
+      return;
+    }
+    
+    const op = {
+      ...newOperation,
+      id: Date.now(),
+      volume: parseFloat(newOperation.volume)
+    };
+    
+    setOperations([...operations, op]);
+    setNewOperation({
+      date: new Date().toISOString().split('T')[0],
+      type: 'PZ',
+      vehicle: '',
+      number: 1,
+      volume: 0
+    });
+    alert('✅ Operacja dodana!');
+  };
+
+  const addVehicle = () => {
+    if (!newVehicle.trim()) return;
+    const upperVehicle = newVehicle.toUpperCase();
+    if (vehicles.includes(upperVehicle)) {
+      alert('Taki pojazd już istnieje!');
+      return;
+    }
+    setVehicles([...vehicles, upperVehicle]);
+    setNewVehicle('');
+    setShowAddVehicle(false);
+    alert('✅ Pojazd dodany!');
+  };
+
+  const deleteVehicle = (vehicle) => {
+    if (confirm(`Czy na pewno chcesz usunąć pojazd ${vehicle}?`)) {
+      setVehicles(vehicles.filter(v => v !== vehicle));
+    }
+  };
+
+  const startEditVehicle = (vehicle) => {
+    setEditingVehicle(vehicle);
+    setEditedVehicleName(vehicle);
+  };
+
+  const saveEditVehicle = () => {
+    if (!editedVehicleName.trim()) return;
+    
+    const upperName = editedVehicleName.toUpperCase();
+    setVehicles(vehicles.map(v => v === editingVehicle ? upperName : v));
+    setOperations(operations.map(op => 
+      op.vehicle === editingVehicle ? { ...op, vehicle: upperName } : op
+    ));
+    
+    setEditingVehicle(null);
+    setEditedVehicleName('');
+  };
+
+  const calculateVolume = () => {
+    const { length, width, height } = calcDimensions;
+    if (length && width && height && calcVehicle) {
+      const volume = (parseFloat(length) * parseFloat(width) * parseFloat(height)).toFixed(2);
+      setNewOperation({ ...newOperation, volume: parseFloat(volume), vehicle: calcVehicle });
+      setShowCalculator(false);
+      setCalcDimensions({ length: '', width: '', height: '' });
+      setCalcVehicle('');
+    } else {
+      alert('Wypełnij wszystkie pola!');
+    }
+  };
+
+  const cancelCalculator = () => {
+    setShowCalculator(false);
+    setCalcDimensions({ length: '', width: '', height: '' });
+    setCalcVehicle('');
+  };
+
+  const generateReport = () => {
+    setShowReportDialog(false);
+    setShowReport(true);
+  };
+
+  const getReportData = () => {
+    let filtered = operations;
+    
+    if (reportConfig.period === 'monthly') {
+      filtered = filtered.filter(op => op.date.startsWith(reportConfig.month));
+    } else {
+      filtered = filtered.filter(op => op.date.startsWith(reportConfig.year));
+    }
+    
+    if (reportConfig.type !== 'complete') {
+      filtered = filtered.filter(op => op.type === reportConfig.type);
+    }
+    
+    return filtered;
+  };
+
+  const getReportStats = () => {
+    const data = getReportData();
+    const stats = {
+      totalPZ: 0,
+      totalWZ: 0,
+      balance: 0,
+      operations: data.length,
+      byVehicle: {}
+    };
+    
+    data.forEach(op => {
+      const vol = parseFloat(op.volume);
+      if (op.type === 'PZ') {
+        stats.totalPZ += vol;
+        stats.balance += vol;
+      } else {
+        stats.totalWZ += vol;
+        stats.balance -= vol;
+      }
+      
+      if (!stats.byVehicle[op.vehicle]) {
+        stats.byVehicle[op.vehicle] = { PZ: 0, WZ: 0, count: 0 };
+      }
+      stats.byVehicle[op.vehicle][op.type] += vol;
+      stats.byVehicle[op.vehicle].count++;
+    });
+    
+    return stats;
+  };
+
+  const exportToCSV = () => {
+    let csv = 'Data,Typ,Pojazd,Numer,Objętość (mp)\n';
+    operations.forEach(op => {
+      const date = new Date(op.date).toLocaleDateString('pl-PL');
+      csv += `${date},${op.type},${op.vehicle},${op.number},${op.volume}\n`;
+    });
+    
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Magazyn_Pyskowice_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    alert('📄 Dane wyeksportowane do CSV!');
+  };
+
+  const backupData = () => {
+    const backup = {
+      operations,
+      vehicles,
+      timestamp: new Date().toISOString(),
+      location: 'Magazyn Pyskowice'
+    };
+    
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Backup_Pyskowice_${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    alert('💾 Kopia zapasowa utworzona!');
+  };
+
+  const restoreData = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const backup = JSON.parse(e.target.result);
+        if (confirm('Czy na pewno chcesz przywrócić dane? Obecne dane zostaną zastąpione!')) {
+          setOperations(backup.operations || []);
+          setVehicles(backup.vehicles || []);
+          alert('✅ Dane zostały przywrócone!');
+        }
+      } catch (error) {
+        alert('❌ Błąd podczas odczytu pliku!');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // Obliczenia
+  const currentStock = operations.reduce((sum, op) => {
+    return op.type === 'PZ' ? sum + parseFloat(op.volume) : sum - parseFloat(op.volume);
+  }, 0);
+
+  const getCurrentMonth = () => {
+    return new Date().toISOString().slice(0, 7);
+  };
+
+  const monthlyStats = operations
+    .filter(op => op.date.startsWith(getCurrentMonth()))
+    .reduce((acc, op) => {
+      acc[op.type] = (acc[op.type] || 0) + parseFloat(op.volume);
+      return acc;
+    }, {});
+
+  const vehicleStats = operations.reduce((acc, op) => {
+    if (!acc[op.vehicle]) acc[op.vehicle] = { PZ: 0, WZ: 0, total: 0 };
+    acc[op.vehicle][op.type] += parseFloat(op.volume);
+    acc[op.vehicle].total += op.type === 'PZ' ? parseFloat(op.volume) : -parseFloat(op.volume);
+    return acc;
+  }, {});
+
+  const getNextNumber = (vehicle, type) => {
+    return operations.filter(op => op.vehicle === vehicle && op.type === type).length + 1;
+  };
+
+  useEffect(() => {
+    if (newOperation.vehicle) {
+      setNewOperation(prev => ({
+        ...prev,
+        number: getNextNumber(prev.vehicle, prev.type)
+      }));
+    }
+  }, [newOperation.vehicle, newOperation.type]);
+
+  return (
+    <div className="min-h-screen bg-white p-4">
+      <div className="max-w-6xl mx-auto">
+        {/* Nagłówek */}
+        <div className="bg-white rounded-xl shadow-md p-6 mb-6 border-2 border-green-500">
+          <h1 className="text-3xl font-bold text-black text-center mb-2">
+            ResInvest Commodities
+          </h1>
+          <p className="text-gray-700 text-center font-medium">
+            System magazynowy zrębki drzewnej - magazyn Pyskowice
+          </p>
+        </div>
+
+        {/* Statystyki */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <div className="bg-green-100 border-2 border-green-500 rounded-xl p-6">
+            <p className="text-gray-700 text-sm font-medium mb-2">Aktualny Stan</p>
+            <p className="text-4xl font-bold text-black">{currentStock.toFixed(2)}</p>
+            <p className="text-gray-700 text-sm mt-1">metrów przestrzennych</p>
+          </div>
+
+          <div className="bg-blue-100 border-2 border-blue-500 rounded-xl p-6">
+            <p className="text-gray-700 text-sm font-medium mb-2">PZ w tym miesiącu</p>
+            <p className="text-4xl font-bold text-black">{(monthlyStats.PZ || 0).toFixed(2)}</p>
+            <p className="text-gray-700 text-sm mt-1">mp</p>
+          </div>
+
+          <div className="bg-orange-100 border-2 border-orange-500 rounded-xl p-6">
+            <p className="text-gray-700 text-sm font-medium mb-2">WZ w tym miesiącu</p>
+            <p className="text-4xl font-bold text-black">{(monthlyStats.WZ || 0).toFixed(2)}</p>
+            <p className="text-gray-700 text-sm mt-1">mp</p>
+          </div>
+        </div>
+
+        {/* Formularz */}
+        <div className="bg-white rounded-xl shadow-md p-6 mb-6 border border-gray-200">
+          <h2 className="text-xl font-bold text-black mb-4">Dodaj Operację</h2>
+          
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
+            <div>
+              <label className="block text-sm font-semibold text-black mb-2">Data</label>
+              <input
+                type="date"
+                value={newOperation.date}
+                onChange={(e) => setNewOperation({ ...newOperation, date: e.target.value })}
+                className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg text-black"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-black mb-2">Typ</label>
+              <select
+                value={newOperation.type}
+                onChange={(e) => setNewOperation({ ...newOperation, type: e.target.value })}
+                className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg text-black"
+              >
+                <option value="PZ">PZ (Przyjęcie)</option>
+                <option value="WZ">WZ (Wydanie)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-black mb-2">Pojazd</label>
+              <select
+                value={newOperation.vehicle}
+                onChange={(e) => {
+                  if (e.target.value === 'ADD_NEW') {
+                    setShowAddVehicle(true);
+                  } else if (e.target.value === 'MANAGE') {
+                    setShowVehicleManager(true);
+                  } else {
+                    setNewOperation({ ...newOperation, vehicle: e.target.value });
+                  }
+                }}
+                className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg text-black"
+              >
+                <option value="">Wybierz pojazd</option>
+                {vehicles.map(v => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+                <option value="ADD_NEW">+ DODAJ POJAZD</option>
+                <option value="MANAGE">⚙ ZARZĄDZAJ POJAZDAMI</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-black mb-2">Nr bieżący</label>
+              <input
+                type="number"
+                value={newOperation.number}
+                readOnly
+                className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg bg-gray-50 text-black"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-black mb-2">Objętość (mp)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={newOperation.volume || ''}
+                onChange={(e) => setNewOperation({ ...newOperation, volume: parseFloat(e.target.value) || 0 })}
+                className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg text-black"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col md:flex-row gap-3">
+            <button
+              onClick={addOperation}
+              className="flex-1 bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-600 font-semibold"
+            >
+              Dodaj Operację
+            </button>
+            <button
+              onClick={() => setShowCalculator(true)}
+              className="bg-blue-500 text-white px-6 py-3 rounded-lg hover:bg-blue-600 font-semibold flex items-center justify-center gap-2"
+            >
+              <Calculator className="w-5 h-5" />
+              Kalkulator
+            </button>
+            <button
+              onClick={() => setShowReportDialog(true)}
+              className="bg-purple-400 text-black px-6 py-3 rounded-lg hover:bg-purple-500 font-semibold flex items-center justify-center gap-2"
+            >
+              <FileText className="w-5 h-5" />
+              Raport
+            </button>
+          </div>
+        </div>
+
+        {/* Zarządzanie danymi */}
+        <div className="bg-white rounded-xl shadow-md p-6 mb-6 border border-gray-200">
+          <h2 className="text-xl font-bold text-black mb-4">Zarządzanie Danymi</h2>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <button
+              onClick={exportToCSV}
+              className="bg-blue-500 text-white px-4 py-3 rounded-lg hover:bg-blue-600 font-semibold flex items-center justify-center gap-2"
+            >
+              <Download className="w-5 h-5" />
+              Export CSV
+            </button>
+            <button
+              onClick={backupData}
+              className="bg-yellow-400 text-black px-4 py-3 rounded-lg hover:bg-yellow-500 font-semibold flex items-center justify-center gap-2"
+            >
+              <Save className="w-5 h-5" />
+              Backup
+            </button>
+            <label className="bg-green-500 text-white px-4 py-3 rounded-lg hover:bg-green-600 font-semibold flex items-center justify-center gap-2 cursor-pointer">
+              <Upload className="w-5 h-5" />
+              Przywróć
+              <input
+                type="file"
+                accept=".json"
+                onChange={restoreData}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* Raport na pojazd */}
+        <div className="bg-white rounded-xl shadow-md p-6 mb-6 border border-gray-200">
+          <h2 className="text-xl font-bold text-black mb-4">Raport na Pojazd</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="bg-gray-100">
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-black border-b-2">Pojazd</th>
+                  <th className="px-4 py-3 text-right text-sm font-semibold text-black border-b-2">PZ (mp)</th>
+                  <th className="px-4 py-3 text-right text-sm font-semibold text-black border-b-2">WZ (mp)</th>
+                  <th className="px-4 py-3 text-right text-sm font-semibold text-black border-b-2">Bilans (mp)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(vehicleStats).map(([vehicle, stats]) => (
+                  <tr key={vehicle} className="border-b hover:bg-gray-50">
+                    <td className="px-4 py-3 font-semibold text-black">{vehicle}</td>
+                    <td className="px-4 py-3 text-right text-green-600 font-semibold">{stats.PZ.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right text-orange-600 font-semibold">{stats.WZ.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right font-bold text-black">{stats.total.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Historia */}
+        <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+          <h2 className="text-xl font-bold text-black mb-4">Historia Operacji</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="bg-gray-100">
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-black border-b-2">Data</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-black border-b-2">Typ</th>
+                  <th className="px-4 py-3 text-left text-sm font-semibold text-black border-b-2">Pojazd</th>
+                  <th className="px-4 py-3 text-right text-sm font-semibold text-black border-b-2">Nr</th>
+                  <th className="px-4 py-3 text-right text-sm font-semibold text-black border-b-2">Objętość (mp)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...operations].reverse().map((op) => (
+                  <tr key={op.id} className="border-b hover:bg-gray-50">
+                    <td className="px-4 py-3 text-black">{new Date(op.date).toLocaleDateString('pl-PL')}</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-3 py-1 rounded-full text-sm font-semibold border-2 ${
+                        op.type === 'PZ' 
+                          ? 'bg-blue-100 text-black border-blue-500' 
+                          : 'bg-orange-100 text-black border-orange-500'
+                      }`}>
+                        {op.type}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-black">{op.vehicle}</td>
+                    <td className="px-4 py-3 text-right text-black">{op.number}</td>
+                    <td className="px-4 py-3 text-right font-bold text-black">{parseFloat(op.volume).toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Modal Kalkulatora */}
+        {showCalculator && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-xl p-6 max-w-md w-full border-2 border-green-500">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-xl font-bold text-black">🔢 Kalkulator Objętości</h3>
+                <button onClick={cancelCalculator} className="text-black">
+                  <X className="w-6 h-6" />
+                </button>
+              </div>
+              
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-semibold text-black mb-2">Pojazd</label>
+                  <select
+                    value={calcVehicle}
+                    onChange={(e) => setCalcVehicle(e.target.value)}
+                    className="w-full px-3 py-2 border-2 border-gray-300 rou
